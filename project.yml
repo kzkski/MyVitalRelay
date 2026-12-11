@@ -28,7 +28,7 @@ targets:
       path: MyVitalRelay/Info.plist
       properties:
         CFBundleDisplayName: MyVitalRelay
-        NSHealthShareUsageDescription: トレーニング記録をSupabaseへ同期するため、ヘルスケアデータの読み取りを許可してください。
+        NSHealthShareUsageDescription: 体重・体脂肪率をSupabaseへ同期するため、ヘルスケアデータの読み取りを許可してください。
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

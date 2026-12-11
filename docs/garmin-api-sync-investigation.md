@@ -1,5 +1,7 @@
 # Garmin API 詳細データ同期 — 調査結果
 
+> **⚠️ 2026-12-11 以降、GitHub Actions による Garmin 同期は停止（Garmin Connect Personal API の都度参照に移行）。README の「Garmin データ（2026-12 移行）」を参照。以下は記録として残す。**
+
 作成日: 2026-07-12（更新: 2026-07-13）  
 関連 Issue: [#15](https://github.com/kzkski/MyVitalRelay/issues/15)  
 調査対象: [kzkski/python-garminconnect](https://github.com/kzkski/python-garminconnect)

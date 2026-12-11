@@ -12,12 +12,16 @@ final class BackgroundDeliveryManager {
     private var observerQueries: [HKObserverQuery] = []
 
     private static let observedTypes: [ObservedType] = [
-        .init(sampleType: .workoutType(), frequency: .immediate),
         .init(sampleType: HKQuantityType(.bodyMass), frequency: .immediate),
         .init(sampleType: HKQuantityType(.bodyFatPercentage), frequency: .immediate),
-        .init(sampleType: HKCategoryType(.sleepAnalysis), frequency: .daily),
-        .init(sampleType: HKQuantityType(.activeEnergyBurned), frequency: .daily),
-        .init(sampleType: HKQuantityType(.basalEnergyBurned), frequency: .daily),
+    ]
+
+    /// 以前のバージョンで登録していたバックグラウンド配信。登録は OS 側に残るため明示的に解除する。
+    private static let legacyTypes: [HKSampleType] = [
+        .workoutType(),
+        HKCategoryType(.sleepAnalysis),
+        HKQuantityType(.activeEnergyBurned),
+        HKQuantityType(.basalEnergyBurned),
     ]
 
     init(store: HKHealthStore, onUpdate: @escaping () async -> Void) {
@@ -26,6 +30,9 @@ final class BackgroundDeliveryManager {
     }
 
     func enable() async throws {
+        for type in Self.legacyTypes {
+            try? await store.disableBackgroundDelivery(for: type)
+        }
         for config in Self.observedTypes {
             try await store.enableBackgroundDelivery(for: config.sampleType, frequency: config.frequency)
         }

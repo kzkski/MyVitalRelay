@@ -1,5 +1,7 @@
 # Garmin Sync 運用ガイド
 
+> **⚠️ 2026-12-11 以降、GitHub Actions による Garmin 同期は停止（Garmin Connect Personal API の都度参照に移行）。README の「Garmin データ（2026-12 移行）」を参照。以下は記録として残す。**
+
 関連: `docs/claude-garmin-access.md`, `docs/garmin-api-sync-investigation.md`
 
 ---
