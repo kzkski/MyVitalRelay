@@ -1,19 +1,30 @@
 # MyVitalRelay
 
 HealthKit（読み取り専用）→ Supabase（書き込み専用）の一方向リレーを行うiOSアプリ。
-ワークアウト・体組成・睡眠を `HKAnchoredObjectQuery` の差分同期で取得し、
+**2026-12 以降は体組成（体重・体脂肪率）だけを同期する。** `HKAnchoredObjectQuery` の差分同期で取得し、
 `healthkit_uuid` をキーに冪等アップサートする。設計背景は `docs/implementation-plan.md` を参照。
 
 | HealthKit | Supabase テーブル |
 |---|---|
-| ワークアウト | `training_log` |
 | 体重・体脂肪 | `body_composition_sample` |
-| 睡眠セグメント | `sleep_segment` |
-| 日次カロリー | `daily_activity_summary`（**正は Garmin `get_stats`**。活動日 D → 格納日 D+1。総消費 = active + basal。Issue #29） |
 
 体組成（体重・体脂肪）は Intervals.icu wellness へも一方向 PUSH する（Issue #24、運用は `docs/interval-icu-sync-ops.md`）。
 
-Garmin 詳細（FIT / API JSON）同期は **Phase 1** で追加予定。設計は `docs/garmin-api-sync-investigation.md`、Mac 検証手順は `docs/garmin-phase1-mac-checklist.md`。
+### Garmin データ（2026-12 移行）
+
+ワークアウト・睡眠・日次カロリー・HRV 等の Garmin データは、**DB に取り込まず**、Supabase の関数が
+Garmin Connect 公式の Personal API をその場で参照する（`garmin_daily()` / `garmin_activities()` / `garmin_energy()`。
+定義は kzkski/ketolog の `supabase/migrations/20261211*`）。RPE 等の主観データは `activity_annotation`。
+
+以下は移行前の構成（凍結・段階的に撤去予定）:
+
+| 旧経路 | 状態 |
+|---|---|
+| HealthKit ワークアウト → `training_log` | 同期停止（過去分は保持） |
+| HealthKit 睡眠 → `sleep_segment` | 同期停止（過去分は保持） |
+| `garmin_sync_request` → Edge Function → GitHub Actions（非公式 API）→ `garmin_*_archive` | トリガー・ワークフロー停止 |
+
+旧ドキュメント: `docs/claude-garmin-access.md`、`docs/garmin-sync-ops.md`、`docs/garmin-api-sync-investigation.md`。
 
 ## セットアップ（Mac）
 

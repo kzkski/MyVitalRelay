@@ -8,12 +8,7 @@ import Supabase
 final class SyncEngine {
     private(set) var isSyncing = false
     private(set) var lastSyncAt: Date?
-    private(set) var lastSyncedWorkoutCount = 0
-    private(set) var lastSyncedWorkoutDeletedCount = 0
     private(set) var lastSyncedBodyCount = 0
-    private(set) var lastSyncedSleepCount = 0
-    private(set) var lastSyncedSleepDeletedCount = 0
-    private(set) var lastSyncedDailyActivityCount = 0
     private(set) var lastError: String?
 
     private let store = HKHealthStore()
@@ -54,97 +49,15 @@ final class SyncEngine {
         defer { isSyncing = false }
 
         do {
-            lastSyncedWorkoutCount = try await syncWorkouts(userId: userId)
+            // 2026-12: Garmin のワークアウト・睡眠・日次カロリーは Garmin Connect Personal API を
+            // Supabase から都度参照する構成に移行したため、HealthKit からは体組成だけを同期する。
             lastSyncedBodyCount = try await syncBodyComposition(userId: userId)
-            lastSyncedSleepCount = try await syncSleepSegments(userId: userId)
-            // Issue #29: 日次カロリーの正は Garmin get_stats（ジョブが daily_activity_summary に反映）。
-            // HK active/basal で上書きしない。
-            lastSyncedDailyActivityCount = 0
             lastSyncAt = .now
             UserDefaults.standard.set(lastSyncAt, forKey: "lastSyncAt")
             lastError = nil
         } catch {
             lastError = error.localizedDescription
         }
-    }
-
-    private func syncWorkouts(userId: UUID) async throws -> Int {
-        let fetcher = WorkoutFetcher(store: store)
-        let result = try await fetcher.fetchNewWorkouts(after: WorkoutAnchorStore.load())
-        let backfillWorkouts = try await fetcher.fetchBackfillWorkouts()
-        let workouts = WorkoutFetcher.merging(result.workouts, with: backfillWorkouts)
-
-        let hrFetcher = WorkoutHeartRateFetcher(store: store)
-        let boundaries = hrFetcher.loadZoneBoundaries(referenceDate: .now)
-
-        var snapshots: [WorkoutSnapshot] = []
-        snapshots.reserveCapacity(workouts.count)
-
-        for workout in workouts {
-            var snapshot = WorkoutSnapshot(workout: workout)
-
-            do {
-                let enrichment = try await hrFetcher.enrich(
-                    workout: workout,
-                    boundaries: boundaries
-                )
-                snapshot.hrZoneMinutes = enrichment.zoneMinutes
-                snapshot.hrZoneSource = enrichment.zoneSource
-            } catch {
-                // 個別ワークアウトのゾーン算出失敗時は他メトリクスのみで同期を続行する。
-            }
-
-            snapshots.append(snapshot)
-        }
-
-        let records = snapshots.map {
-            WorkoutMapper.record(from: $0, userId: userId)
-        }
-        if !records.isEmpty {
-            // Issue #28: garmin は calories_burned キー省略、非 garmin はキーあり。
-            // 混在一括だと PostgREST バルクの列集合が崩れるためバッチ分割（先に非 garmin）。
-            let partitioned = WorkoutMapper.partitionTrainingLogRecordsForCaloriesUpsert(records)
-            let conflict = "user_id,start_time,end_time,workout_type"
-            if !partitioned.includeCalories.isEmpty {
-                try await client.from("training_log")
-                    .upsert(partitioned.includeCalories, onConflict: conflict)
-                    .execute()
-            }
-            if !partitioned.omitCalories.isEmpty {
-                try await client.from("training_log")
-                    .upsert(partitioned.omitCalories, onConflict: conflict)
-                    .execute()
-            }
-
-            await GarminSyncRequestEnqueuer.enqueueActivitiesIfNeeded(
-                client: client,
-                garminRecords: partitioned.omitCalories
-            )
-        }
-
-        // 削除通知の処理は必ず論理キーupsertの後に行う（Issue #12）。
-        // Garmin等のUUID差し替えでは deletedObjects に旧UUIDが載るが、差し替え後の
-        // ワークアウトが同一バッチにあれば、upsertが既存行の healthkit_uuid を
-        // 新UUIDへ更新済みのため、旧UUIDでのDELETEは何も消さない（追記が保持される）。
-        // 差し替えの片割れが後続バッチで届くケースに備え、会話で追記された列を持つ行は
-        // 削除対象から外す。残った行は後続の論理キーupsertで新UUIDへ更新されて1行に収まる。
-        for batch in HealthKitDeletionBatches.batches(of: result.deletedUUIDs) {
-            try await client.from("training_log")
-                .delete()
-                .in("healthkit_uuid", values: batch)
-                .is("rpe", value: nil)
-                .is("condition_notes", value: nil)
-                .is("surface", value: nil)
-                .is("notes", value: nil)
-                .is("equipment", value: nil)
-                .execute()
-        }
-
-        if let newAnchor = result.newAnchor {
-            WorkoutAnchorStore.save(newAnchor)
-        }
-        lastSyncedWorkoutDeletedCount = result.deletedUUIDs.count
-        return records.count
     }
 
     private func syncBodyComposition(userId: UUID) async throws -> Int {
@@ -170,46 +83,6 @@ final class SyncEngine {
         }
         if let anchor = result.bodyFatAnchor {
             BodyCompositionAnchorStore.saveBodyFat(anchor)
-        }
-        return records.count
-    }
-
-    private func syncSleepSegments(userId: UUID) async throws -> Int {
-        let fetcher = SleepSegmentFetcher(store: store)
-        let result = try await fetcher.fetchNewSegments(after: SleepSegmentAnchorStore.load())
-        let deletedUUIDs = result.deletedUUIDs
-
-        for batch in HealthKitDeletionBatches.batches(of: deletedUUIDs) {
-            try await client.from("sleep_segment")
-                .delete()
-                .in("healthkit_uuid", values: batch)
-                .execute()
-        }
-
-        let records = result.samples.compactMap { sample in
-            SleepSegmentMapper.record(from: SleepSegmentSnapshot(sample: sample), userId: userId)
-        }
-        if !records.isEmpty {
-            try await client.from("sleep_segment")
-                .upsert(records, onConflict: "user_id,start_time,end_time,stage")
-                .execute()
-        }
-        if let newAnchor = result.newAnchor {
-            SleepSegmentAnchorStore.save(newAnchor)
-        }
-
-        lastSyncedSleepDeletedCount = deletedUUIDs.count
-        return records.count
-    }
-
-    private func syncDailyActivitySummary(userId: UUID) async throws -> Int {
-        let fetcher = DailyActivityFetcher(store: store)
-        let days = try await fetcher.fetchFinalizedDays()
-        let records = DailyActivityMapper.records(from: days, userId: userId)
-        if !records.isEmpty {
-            try await client.from("daily_activity_summary")
-                .upsert(records, onConflict: "user_id,date")
-                .execute()
         }
         return records.count
     }

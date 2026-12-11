@@ -1,5 +1,9 @@
 # Claude 向け Garmin データアクセスガイド
 
+> **⚠️ 2026-12-11 以降、この文書の経路（`garmin_sync_request` → GitHub Actions → `garmin_*_archive` / View、`training_log` への RPE 記録）は廃止。**
+> Garmin データは `garmin_daily()` / `garmin_activities()` で Personal API を都度参照し、RPE は `upsert_activity_annotation` で `activity_annotation` に書く。
+> 詳細は README の「Garmin データ（2026-12 移行）」と、Claude.ai スキル `ketolog-supabase-queries` を正とする。以下は記録として残す。
+
 MyVitalRelay が管理する Garmin 詳細データの読み方・同期依頼の出し方。
 
 **このドキュメントを読んでから DB にアクセスすること。**

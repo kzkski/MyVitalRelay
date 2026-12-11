@@ -32,7 +32,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>トレーニング記録をSupabaseへ同期するため、ヘルスケアデータの読み取りを許可してください。</string>
+	<string>体重・体脂肪率をSupabaseへ同期するため、ヘルスケアデータの読み取りを許可してください。</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
